@@ -33,7 +33,7 @@ def indices(graph: dict) -> tuple[dict[str, dict], dict[str, list[dict]], dict[s
 
 
 def terms(text: str) -> set[str]:
-    return {x for x in re.findall(r"[a-zA-Z0-9_./:-]{2,}", text.lower()) if x not in {"this", "that", "with", "from", "the", "and", "for", "yang", "dan", "untuk"}}
+    return {x for x in re.findall(r"[a-zA-Z0-9_./:-]{2,}", text.lower()) if x not in {"this", "that", "with", "from", "the", "and", "for", "yang", "dan", "untuk", "on", "in", "to", "of", "at", "is", "it", "as", "by", "an", "be", "or", "ke", "di", "dari"}}
 
 
 def find_nodes(graph: dict, query: str, limit: int = 20) -> list[dict]:

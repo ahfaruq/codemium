@@ -20,9 +20,9 @@ For every category, report the pass fraction of predefined, reproducible accepta
 - Text-only overrides cannot clear blockers; new material observations are required.
 - File-content fingerprints include untracked files outside ignored directories.
 - Conservative action normalization is not general semantic equivalence.
-- Codex PreToolUse provides a narrow native gate for current-turn apply_patch and explicitly recognized build/deploy commands. It does not cover arbitrary shell syntax, custom scripts, MCP or hosted tools. Hook approval and actual host support are prerequisites; a missing/failing hook is not a security boundary.
+- Codex PreToolUse/PostToolUse bind recognized mutations to the exact activated session/turn. They cover apply_patch, known filesystem MCP writes and explicitly recognized build/deploy commands, with completed native repeat receipts. They do not cover arbitrary shell syntax, custom scripts, all MCP or hosted tools. Hook approval and actual host support are prerequisites; this is not a security boundary.
 - The native fixture is a subprocess test of documented hook payloads, not a live Codex session.
 - Cross-task guidance summarizes recurring known blocker categories without retaining raw prompts, commands, observations or source. It is deterministic advisory learning, not proof of autonomous strategy improvement.
 - Helper overhead measurement is wired into core CI using synthetic repositories; this does not establish net agent savings or performance on large real repositories.
-- Tree-sitter call ownership uses native node IDs and parser runtime changes invalidate cached graph facts. Expansion to additional deep languages remains open.
-- Real competitive results, beta-host runtime validation, expanded deep parsers and measured improvement of subsequent agent behavior remain open. Keep the PR draft and do not publish a new stable release on this basis.
+- Tree-sitter call ownership uses native node IDs and parser runtime changes invalidate cached graph facts. Optional Go, Rust, Java, PHP and C# syntax adapters have dedicated fixtures. SQL and compiler-level semantic resolution remain outside this tested expansion.
+- Real competitive results, beta-host runtime validation, broader semantic language resolution and measured improvement of subsequent agent behavior remain open. Keep the PR draft and do not publish a new stable release on this basis.

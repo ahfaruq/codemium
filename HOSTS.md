@@ -78,7 +78,7 @@ Minimum portable concepts:
 - per-file parser identity and capability coverage;
 - content-hash manifest for incremental refresh and deletion invalidation.
 
-Python receives standard-library AST extraction in the canonical core. Other supported languages may use deterministic fallback parsing when deeper parser support is unavailable. A host must not claim capabilities that its installed engine does not report.
+Python receives standard-library AST extraction. Optional Tree-sitter grammars cover JavaScript/JSX, TypeScript/TSX, Go, Rust, Java, PHP and C# with explicitly bounded capabilities. Other supported languages may use deterministic fallback parsing when deeper parser support is unavailable. A host must not claim capabilities that its installed engine does not report.
 
 The graph is used for bounded navigation, Working Sets, impact, and test candidates. **Source code remains implementation truth; tests/runtime remain behavioral proof.**
 

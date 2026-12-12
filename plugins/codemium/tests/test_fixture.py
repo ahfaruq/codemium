@@ -63,7 +63,8 @@ def main():
         assert forced_fast['reasoning']['alignment']=='host_below_minimum'
 
         trivial=json.loads(run(sys.executable,ENGINE/'task_compiler.py','--root',r,'--no-write','--depth','fast','--model','gpt-5.6-sol','--host-effort','xhigh','--request','Change css spacing on card'))
-        assert trivial['depth']=='FAST'
+        assert trivial['depth']=='FAST', trivial
+        assert not trivial.get('structural_risk',{}).get('escalated'), trivial
         assert trivial['reasoning']['reasoning_class']=='economy'
         assert trivial['reasoning']['preferred_effort']=='low'
         assert trivial['reasoning']['alignment']=='host_above_preferred'

@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import uuid
 from pathlib import Path
 
 from common import now_iso, read_json, state_root, write_json
-from graph_query import find_nodes
+from graph_query import find_nodes, terms
 from execution_guard import start as start_execution
 from project_brain import init as init_project_brain
 from reasoning_profile import EFFORT_ORDER, HOSTS, resolve_reasoning_profile
@@ -115,7 +116,16 @@ def compile_task(text: str, requested_depth: str = "auto", model: str | None = N
 def apply_structural_escalation(task: dict, root: Path, model: str | None = None, host_effort: str | None = None, host: str | None = None) -> dict:
     graph = read_json(state_root(root) / "repository/graph.json", {})
     if graph.get("schema_version", 0) < 2: return task
-    seeds = find_nodes(graph, task["request"], limit=8)
+    # Search rankings can contain weak substring matches (e.g. "on" in
+    # session.py). Escalation requires an actual identifier/path token match.
+    query_terms=terms(task["request"])-{"fix","build","change","update","review","investigate","add","test","bug","behavior"}
+    def strong_match(node):
+        fields=[str(node.get(key,"")).lower() for key in ("label","qualified_name","path")]
+        components=set(re.findall(r"[a-z0-9]+"," ".join(fields)))
+        return any(term in fields or term in components or
+                   (len(term)>=3 and re.search(r"(?<![a-z0-9])"+re.escape(term)+r"(?![a-z0-9])"," ".join(fields)))
+                   for term in query_terms)
+    seeds = [node for node in find_nodes(graph,task["request"],limit=40) if strong_match(node)][:8]
     if not seeds: return task
     seed_ids = {x["id"] for x in seeds}
     high_terms = ["auth", "permission", "security", "payment", "billing", "migration", "secret", "token"]
