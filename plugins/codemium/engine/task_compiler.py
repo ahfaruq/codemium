@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import uuid
 from pathlib import Path
 
 from common import now_iso, read_json, state_root, write_json
 from graph_query import find_nodes
+from execution_guard import start as start_execution
 from project_brain import init as init_project_brain
 from reasoning_profile import EFFORT_ORDER, HOSTS, resolve_reasoning_profile
 
@@ -95,7 +97,7 @@ def compile_task(text: str, requested_depth: str = "auto", model: str | None = N
         "BUILD": "reuse-first; minimum justified architecture",
     }[mode]
     return {
-        "id": "T" + now_iso().replace("-", "").replace(":", "").replace("T", "")[:14], "type": mode,
+        "id": "T" + now_iso().replace("-", "").replace(":", "").replace("T", "")[:14] + "-" + uuid.uuid4().hex[:12], "type": mode,
         "request": text, "objective": text.strip(), "expected_behavior": "derive from request/evidence before editing",
         "likely_domain": [], "acceptance": [
             "requested behavior is satisfied",
@@ -145,6 +147,9 @@ def main() -> None:
     if not ns.no_write:
         if not state_root(root).exists(): init_project_brain(root, emit=False)
         p = state_root(root) / "tasks/active.json"; p.parent.mkdir(parents=True, exist_ok=True); write_json(p, task)
+        execution = start_execution(root, task["id"], task["type"])
+        task["execution_policy"]["adaptive_hints"] = execution.get("adaptive_hints", [])
+        write_json(p, task)
     print(json.dumps(task, ensure_ascii=False, indent=2))
 
 

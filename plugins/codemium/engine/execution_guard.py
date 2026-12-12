@@ -32,12 +32,13 @@ def normalize_value(value: Any) -> Any:
         return value
     if isinstance(value, (int, float)):
         return value
-    text = str(value).strip().lower().replace(" ", "_")
-    if text in TRUE_VALUES:
+    original = str(value).strip()
+    normalized = original.lower().replace(" ", "_")
+    if normalized in TRUE_VALUES:
         return True
-    if text in FALSE_VALUES:
+    if normalized in FALSE_VALUES:
         return False
-    return text
+    return original
 
 
 def _canonical_digest(value: Any) -> str:
@@ -130,7 +131,9 @@ def latest_observations(state: dict) -> list[dict]:
     latest: dict[tuple[str, str, str], dict] = {}
     for obs in state.get("observations", []):
         key = (str(obs.get("subject", "")), str(obs.get("claim", "")), str(obs.get("source", "")))
-        latest[key] = obs
+        # A diagnostic note must not replace an existing material observation.
+        if obs.get("material", True) or not latest.get(key, {}).get("material", False):
+            latest[key] = obs
     return list(latest.values())
 
 

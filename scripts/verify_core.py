@@ -129,6 +129,7 @@ def main() -> None:
     run_fixture(slop_fixture, "v0.9 Slop Guard")
     run_fixture(execution_fixture, "v0.10 Execution Intelligence")
     run_fixture(calibration, "v0.9 blocking calibration")
+    run_fixture(ROOT / "benchmarks/test_publication_gate.py", "competitive publication gate")
     subprocess.run([sys.executable, str(ROOT / "benchmarks/measure_overhead.py")],
                    cwd=ROOT, check=True)
 

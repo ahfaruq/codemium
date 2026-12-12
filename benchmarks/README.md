@@ -152,3 +152,7 @@ The renderer is stdlib-only. System colors are intentionally stable in the prima
 As of 2026-08-18, the repository publishes an **explicitly synthetic assumption model** in [`ASSUMED_NUMBERS.md`](ASSUMED_NUMBERS.md): Codemium is modeled at approximately **-45% LOC, -31% tokens, -29% cost, and -28% time vs baseline**, with the same assumed quality/safety floor.
 
 No complete measured Codemium-vs-baseline-vs-caveman-vs-Ponytail dataset is committed yet, so those percentages are **not measured product-performance claims**.
+
+## Hardened publication gate
+
+Measured rendering (even without `--publish`) now requires all four fixed arms, six or more matched tasks, at least four balanced independent runs per arm/task, unique run IDs, matching start/environment/model/reasoning/task controls, per-run evidence references, finite measured token/cost/time/LOC/regression values and explicit token accounting. A valid dataset can contain unfavorable results; success of validation is not a performance win. Evidence references must be checked by a reviewer against actual host and billing records; the renderer cannot independently authenticate their contents. The older example above illustrates only the basic schema and is not a publishable study.

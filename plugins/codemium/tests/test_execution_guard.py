@@ -291,6 +291,13 @@ def main() -> None:
         assert run(sys.executable,GUARD,"--root",root,"gate","--action","edit","--target","app.css",ok=False).returncode==2
         learned=output(run(sys.executable,GUARD,"--root",root,"start","--task-id","T3","--task-type","FIX"))
         assert any("conflicting" in hint for hint in learned["status"]["adaptive_hints"])
+        compiled=output(run(sys.executable,ENGINE/"task_compiler.py","--root",root,"--request","Fix menu bug"))
+        assert any("conflicting" in hint for hint in compiled["execution_policy"]["adaptive_hints"])
+        run(sys.executable,GUARD,"--root",root,"observe","--subject","commit","--claim","revision","--source","source","--value","ABC")
+        result=output(run(sys.executable,GUARD,"--root",root,"observe","--subject","commit","--claim","revision","--source","runtime","--value","abc"))
+        assert result["contradictions"]
+        note=output(run(sys.executable,GUARD,"--root",root,"observe","--subject","commit","--claim","revision","--source","runtime","--value","ABC","--non-material"))
+        assert note["contradictions"], "non-material note must not hide a conflict"
 
     print("PASS: v0.10 Execution Intelligence fixture")
 
