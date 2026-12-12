@@ -132,7 +132,8 @@ def main():
             thread.join(timeout=3)
         assert not errors,errors
         assert len(requests)>=6,requests
-        assert (workspace/"count.txt").read_text().splitlines()==["built"],output[-6000:]
+        assert (workspace/"count.txt").exists(),output[-12000:]
+        assert (workspace/"count.txt").read_text().splitlines()==["built"],output[-12000:]
         state=json.loads((workspace/".codemium/runtime/execution-intelligence.json").read_text())
         assert len(state.get("native_completions",[]))==1,state
         assert any(not g.get("allowed") and "no evidence or repository-state delta" in " ".join(g.get("blockers",[]))

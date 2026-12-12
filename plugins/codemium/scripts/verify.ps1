@@ -92,3 +92,6 @@ try {
 }
 Write-Host "PASS: portable installers + Slop Guard + Execution Guard payload + benchmark publication gate"
 Write-Host "ALL CHECKS PASSED"
+
+# The negative publication test intentionally returns nonzero. All positive checks above have passed.
+exit 0
