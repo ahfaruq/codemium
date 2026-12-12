@@ -64,6 +64,14 @@ def main():
         assert not denied(invoke(tool_name="mcp__filesystem__read_file"))
         add_observation(root,"menu","open","screenshot",False,stabilized=False)
         assert denied(invoke(tool_name="mcp__filesystem__write_file",tool_input={"path":"app.css"}))
+        lifecycle.finalize_gate(root,"session","turn",[])
+        assert denied(invoke()), "finalization must not bypass enforcement"
+        assert not denied(invoke(tool_name="Bash",tool_input={"command":"git status"}))
+        fast=lifecycle.begin_gate(root,"session","memory")
+        fast.update(status="none",fast_path=True)
+        lifecycle.atomic_json(lifecycle.gate_path(root,"session","memory"),fast)
+        assert denied(invoke(turn_id="memory"))
+        assert not denied(invoke(turn_id="memory",tool_name="Bash",tool_input={"command":"git status"}))
     print("PASS: native pre/post-tool payload fixture")
 
 

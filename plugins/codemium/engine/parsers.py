@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import ast
 import importlib
+from importlib import metadata as package_metadata
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-PARSER_VERSION = "5"
+PARSER_VERSION = "6"
 
 SYMBOL_PATTERNS = [
     ("FUNCTION", re.compile(r"^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)", re.M)),
@@ -455,7 +456,15 @@ PARSERS: list[ParserAdapter] = [PythonAstParser(), TreeSitterJSTSParser(), *[Ext
 
 def parser_runtime() -> dict:
     ts = next(p for p in PARSERS if isinstance(p, TreeSitterJSTSParser))
-    return {"parser_version": PARSER_VERSION, "tree_sitter_available": ts.available(), "deep_languages": ["python"] + (["javascript", "typescript", "tsx"] if ts.available() else []) + [p.language for p in PARSERS if isinstance(p, ExtendedTreeSitterParser) and p.available()]}
+    versions={}
+    for name in ("tree-sitter","tree-sitter-javascript","tree-sitter-typescript",
+                 *[entry[0].replace("_","-") for entry in EXTENDED_GRAMMARS.values()]):
+        try: versions[name]=package_metadata.version(name)
+        except package_metadata.PackageNotFoundError: versions[name]=None
+    return {"parser_version": PARSER_VERSION, "grammar_versions": versions,
+            "tree_sitter_available": ts.available(),
+            "deep_languages": ["python"] + (["javascript", "typescript", "tsx"] if ts.available() else []) +
+                [p.language for p in PARSERS if isinstance(p, ExtendedTreeSitterParser) and p.available()]}
 
 
 def parse_source(path: str, language: str, text: str) -> ParseResult:

@@ -55,11 +55,15 @@ def evaluate(payload: dict) -> dict:
     root=Path(context["runtime_git_root"] or context["canonical_project_root"])
     canonical=Path(context["canonical_project_root"])
     gate=lifecycle.read_json(lifecycle.gate_path(canonical,session,turn))
-    if not gate or gate.get("status")!="pending":
+    if not gate:
         return {}
+    pre=event=="PreToolUse"
+    if gate.get("fast_path"):
+        return deny("Codemium: memory-only turn cannot perform this engineering mutation.") if pre else {}
+    if gate.get("status")!="pending":
+        return deny("Codemium: this turn's persistence gate is already finalized; complete the turn before another mutation.") if pre else {}
     active=lifecycle.read_json(root/".codemium/tasks/active.json")
     bound={"session_id":session,"turn_id":turn}
-    pre=event=="PreToolUse"
     if not active or active.get("host_turn")!=bound:
         return deny("Codemium: compile the active engineering task with this turn's --session-id and --turn-id before mutation.") if pre else {}
     state=load_state(root)

@@ -53,7 +53,7 @@ def main() -> None:
         if phrase not in brain:
             fail(f"Project Brain contract missing: {phrase}")
     parsers = (ENGINE / "parsers.py").read_text(encoding="utf-8")
-    for phrase in ["class ParserAdapter", "class PythonAstParser", "class TreeSitterJSTSParser", "class RegexFallbackParser", "fallback-regex", "PARSER_VERSION = \"5\""]:
+    for phrase in ["class ParserAdapter", "class PythonAstParser", "class TreeSitterJSTSParser", "class RegexFallbackParser", "fallback-regex", "PARSER_VERSION = \"6\""]:
         if phrase not in parsers:
             fail(f"parser abstraction contract missing: {phrase}")
     graph = (ENGINE / "repo_graph.py").read_text(encoding="utf-8")

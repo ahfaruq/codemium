@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import posixpath
 import re
 from collections import Counter, defaultdict
@@ -92,16 +93,29 @@ def import_name_candidates(importer: str, raw_name: str) -> list[str]:
 
 def discover_files(root: Path) -> dict[str, dict]:
     out: dict[str, dict] = {}
-    for p in root.rglob("*"):
-        if not p.is_file(): continue
-        relp = p.relative_to(root)
-        if any(part in IGNORE_DIRS for part in relp.parts): continue
-        language = EXT_LANG.get(p.suffix.lower())
-        if not language: continue
-        try: data = p.read_bytes()
-        except OSError: continue
-        if len(data) > MAX_FILE_BYTES or b"\x00" in data: continue
-        out[relp.as_posix()] = {"path": relp.as_posix(), "language": language, "bytes": len(data), "sha256": sha256_bytes(data), "data": data}
+    # Prune ignored subtrees before traversal. Do not index symlink targets,
+    # junctions, special files or files larger than the stated byte limit.
+    for directory, dirs, names in os.walk(root, topdown=True, followlinks=False):
+        base = Path(directory)
+        def is_link(path: Path) -> bool:
+            return path.is_symlink() or getattr(path, "is_junction", lambda: False)()
+        dirs[:] = sorted(d for d in dirs if d not in IGNORE_DIRS and not is_link(base / d))
+        for name in sorted(names):
+            p = base / name
+            language = EXT_LANG.get(p.suffix.lower())
+            if not language or name in IGNORE_DIRS or is_link(p):
+                continue
+            try:
+                if not p.is_file() or p.stat().st_size > MAX_FILE_BYTES:
+                    continue
+                with p.open("rb") as stream:
+                    data = stream.read(MAX_FILE_BYTES + 1)
+            except OSError:
+                continue
+            if len(data) > MAX_FILE_BYTES or b"\x00" in data:
+                continue
+            path = p.relative_to(root).as_posix()
+            out[path] = {"path": path, "language": language, "bytes": len(data), "sha256": sha256_bytes(data), "data": data}
     return out
 
 
