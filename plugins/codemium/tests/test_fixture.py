@@ -55,6 +55,10 @@ def main():
         assert task['reasoning']['reasoning_class']=='frontier'
         assert task['reasoning']['preferred_effort'] is None
 
+        for request, expected in [('Build fixture','BUILD'),('Add suffix support','BUILD'),('Add tests for fixtures','TEST'),('Fix failing tests','FIX')]:
+            classified=json.loads(run(sys.executable,ENGINE/'task_compiler.py','--root',r,'--no-write','--request',request))
+            assert classified['type']==expected, classified
+
         # Codex adapter mapping is inferred from a GPT model.
         forced_fast=json.loads(run(sys.executable,ENGINE/'task_compiler.py','--root',r,'--no-write','--depth','fast','--model','gpt-5.6-sol','--host-effort','low','--request','Fix auth refresh bug that logs users out'))
         assert forced_fast['requested_depth']=='fast' and forced_fast['depth']=='CRITICAL' and 'escalated' in forced_fast['depth_reason']

@@ -26,8 +26,10 @@ def classify(text: str) -> str:
     if any(x in t for x in ["migration", "migrate", "schema change", "database upgrade"]): return "MIGRATION"
     if any(x in t for x in ["review", "audit pr", "code review"]): return "REVIEW"
     if any(x in t for x in ["refactor", "cleanup architecture", "simplify code"]): return "REFACTOR"
-    if any(x in t for x in ["test", "coverage", "spec case"]) and not any(x in t for x in ["bug", "fix", "error", "fail"]): return "TEST"
-    if any(x in t for x in ["bug", "fix", "error", "fail", "broken", "duplicate", "stuck", "wrong", "tidak", "kenapa"]): return "FIX"
+    # Match repair words, not prefixes inside fixture, suffix, or similar identifiers.
+    repair = bool(re.search(r"\b(?:bugs?|fix(?:es|ed|ing)?|errors?|fail(?:s|ed|ing|ure|ures)?|broken|duplicates?|stuck|wrong|tidak|kenapa)\b", t))
+    if re.search(r"\b(?:tests?|testing|coverage|spec case)\b", t) and not repair: return "TEST"
+    if repair: return "FIX"
     return "BUILD"
 
 
