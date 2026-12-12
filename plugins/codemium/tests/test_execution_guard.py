@@ -107,6 +107,11 @@ def main() -> None:
         assert blocked_json["allowed"] is False
         assert any("contradiction" in x for x in blocked_json["blockers"])
         assert any("unstabilized" in x for x in blocked_json["blockers"])
+        # A persuasive-looking string cannot clear contradictory evidence.
+        bypass=output(run(sys.executable,GUARD,"--root",root,"gate","--action","edit",
+                          "--target","app.css","--ui","--basis","evidence",
+                          "--override-reason","The condition has allegedly changed",ok=False))
+        assert not bypass["allowed"] and not bypass["overridden"]
 
         stable = output(
             run(
@@ -259,6 +264,23 @@ def main() -> None:
         assert status["waste_actions"] == 1
         assert status["blocked_actions"] >= 3
         assert status["law"] == "Every action must buy information or produce the solution."
+
+        # Equivalent path spelling and a non-material note must not reopen a probe.
+        run(sys.executable,GUARD,"--root",root,"record","--action","inspect",
+            "--target","app.css","--outcome","no_gain")
+        run(sys.executable,GUARD,"--root",root,"observe","--subject","note",
+            "--claim","comment","--source","agent","--value","irrelevant","--non-material")
+        blocked_alias=run(sys.executable,GUARD,"--root",root,"gate","--action","read_file",
+                          "--target","./app.css",ok=False)
+        assert blocked_alias.returncode == 2
+        # A change to an existing untracked binary file is a repository delta.
+        pending=root/"new.bin"
+        pending.write_bytes(b"first")
+        run(sys.executable,GUARD,"--root",root,"record","--action","build",
+            "--target","local","--outcome","required_verification")
+        pending.write_bytes(b"second")
+        assert output(run(sys.executable,GUARD,"--root",root,"gate",
+                          "--action","build","--target","local"))["allowed"]
 
     print("PASS: v0.10 Execution Intelligence fixture")
 

@@ -185,7 +185,7 @@ change guess
 
 as a substitute for root-cause evidence.
 
-Repeated build/deploy with the same evidence and repository-state fingerprint is blocked unless a substantive runtime condition explains why the deterministic state is incomplete. Overrides stay visible in the ledger.
+Repeated build/deploy with the same evidence and repository-state fingerprint is blocked. Record a new material runtime observation before re-evaluating. Free-text override reasons remain visible in the ledger but cannot unblock a gate.
 
 ## 8. Action outcomes and waste telemetry
 
@@ -241,23 +241,7 @@ Stop investigation when all are true:
 
 ## 11. Overrides
 
-The deterministic guard supports a substantive override reason because not every external runtime condition is representable in `.codemium` state.
-
-Overrides must describe a **new condition**, not merely disagreement with the gate.
-
-Acceptable example:
-
-```text
-remote preview cache was purged after the previous deploy; repository state is unchanged but runtime deployment state materially changed
-```
-
-Bad example:
-
-```text
-try again
-```
-
-Overrides remain visible as warnings and should be rare.
+Override text is audit-only. It cannot clear a blocker. Record concrete new material observations, resolve contradictions, and run the gate again. A remote cache purge or changed deployment revision must be represented as a new observation, not just a justification string.
 
 ## 12. Deterministic helper
 

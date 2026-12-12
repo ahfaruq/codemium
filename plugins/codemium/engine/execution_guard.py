@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import posixpath
+import re
 from pathlib import Path
 from typing import Any
 
@@ -115,7 +117,10 @@ def evidence_snapshot(state: dict) -> dict:
 
 
 def evidence_fingerprint(state: dict) -> str:
-    return _canonical_digest(evidence_snapshot(state))
+    # Hypothesis labels and non-material notes are not new observations.
+    snapshot=evidence_snapshot(state)
+    return _canonical_digest([o for o in snapshot["observations"]
+                              if o.get("material", True)])
 
 
 def unresolved_contradictions(state: dict) -> list[dict]:
@@ -253,19 +258,24 @@ def _latest_negative_unstabilized_screenshot(state: dict) -> dict | None:
     return None
 
 
+def canonical_action(action: str, target: str) -> tuple[str, str]:
+    key=action.lower().strip()
+    key={"read_file":"inspect", "inspect_file":"inspect",
+         "write_file":"edit", "apply_patch":"edit"}.get(key,key)
+    value=target.strip()
+    # Normalize unambiguous relative path spelling, not command arguments,
+    # URL query strings, case, or parent traversal across symlinks.
+    if key in {"inspect","edit","mutation"} and re.fullmatch(r"[\w./-]+", value):
+        if not value.startswith("/") and ".." not in value.split("/"):
+            value=posixpath.normpath(value)
+    return key,value
+
+
 def _action_signature(action: str, target: str, evidence_fp: str, repo_fp: str) -> str:
+    key,value=canonical_action(action,target)
     return _canonical_digest(
-        {
-            "action": action.lower().strip(),
-            "target": target.strip(),
-            "evidence": evidence_fp,
-            "repo": repo_fp,
-        }
+        {"action":key,"target":value,"evidence":evidence_fp,"repo":repo_fp}
     )
-
-
-def _substantive(text: str | None) -> bool:
-    return bool(text and len(text.strip()) >= 12)
 
 
 def gate_action(
@@ -280,7 +290,7 @@ def gate_action(
     override_reason: str | None = None,
 ) -> dict:
     state = load_state(root)
-    action_key = action.lower().strip()
+    action_key, target = canonical_action(action, target)
     basis_set = {x.lower().strip() for x in (basis or []) if x.strip()}
     if action_key in MUTATING_ACTIONS:
         mutation = True
@@ -304,9 +314,9 @@ def gate_action(
 
     task_type = str(state.get("task_type", "")).upper()
     if mutation and task_type in {"FIX", "REVIEW"}:
-        has_evidence = bool(state.get("observations")) or any(
-            h.get("status") == "CONFIRMED" for h in state.get("hypotheses", [])
-        )
+        has_evidence = any(o.get("material",True) and
+                           o.get("normalized_value") is not None
+                           for o in latest_observations(state))
         if not has_evidence and "task" not in basis_set and "architecture" not in basis_set:
             blockers.append("FIX/REVIEW mutation has no concrete evidence basis")
 
@@ -336,10 +346,8 @@ def gate_action(
         blockers.append("previous equivalent action produced no information gain")
 
     overridden = False
-    if blockers and _substantive(override_reason):
-        overridden = True
-        warnings.extend(f"OVERRIDDEN: {b}" for b in blockers)
-        blockers = []
+    if blockers and override_reason:
+        warnings.append("Override text is audit-only; record new material evidence and re-evaluate the gate.")
 
     decision = {
         "id": f"G{len(state['gate_decisions']) + 1:04d}",
@@ -388,8 +396,8 @@ def record_action(
     item = {
         "id": f"A{len(state['actions']) + 1:04d}",
         "at": now_iso(),
-        "action": action.lower().strip(),
-        "target": target,
+        "action": canonical_action(action,target)[0],
+        "target": canonical_action(action,target)[1],
         "outcome": normalized_outcome,
         "information_gain": normalized_outcome == "NEW_EVIDENCE",
         "useful": normalized_outcome in USEFUL_OUTCOMES,
