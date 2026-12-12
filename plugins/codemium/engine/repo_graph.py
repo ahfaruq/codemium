@@ -112,6 +112,7 @@ def old_file_cache(old_graph: dict) -> dict[str, dict]:
 def extract_files(root: Path, discovered: dict[str, dict], old_graph: dict, old_manifest: dict) -> tuple[list[dict], dict]:
     old_files = old_file_cache(old_graph)
     old_meta = old_manifest.get("files", {}) if isinstance(old_manifest.get("files"), dict) else {}
+    runtime_matches = old_manifest.get("runtime") == parser_runtime()
     files: list[dict] = []
     stats = {"new": 0, "modified": 0, "unchanged": 0, "deleted": 0, "parsed": 0}
     old_paths, current_paths = set(old_files), set(discovered)
@@ -122,7 +123,7 @@ def extract_files(root: Path, discovered: dict[str, dict], old_graph: dict, old_
         meta = old_meta.get(path, {}) if isinstance(old_meta.get(path, {}), dict) else {}
         reusable = (
             old and meta.get("sha256") == item["sha256"]
-            and meta.get("parser_version") == PARSER_VERSION
+            and meta.get("parser_version") == PARSER_VERSION and runtime_matches
             and old_graph.get("schema_version") == GRAPH_SCHEMA_VERSION
             and isinstance(old.get("facts"), dict)
         )

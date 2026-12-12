@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-PARSER_VERSION = "3"
+PARSER_VERSION = "4"
 
 SYMBOL_PATTERNS = [
     ("FUNCTION", re.compile(r"^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)", re.M)),
@@ -251,12 +251,12 @@ class TreeSitterJSTSParser:
                 parent_names = []
                 p = node.parent
                 while p is not None:
-                    if id(p) in symbol_nodes:
-                        parent_names.append(symbol_nodes[id(p)][0])
+                    if p.id in symbol_nodes:
+                        parent_names.append(symbol_nodes[p.id][0])
                     p = p.parent
                 qualified = ".".join([*reversed(parent_names), name]) if parent_names else name
                 facts["symbols"].append({"name": name, "qualified_name": qualified, "kind": kind, "line_start": node.start_point[0] + 1, "line_end": node.end_point[0] + 1})
-                symbol_nodes[id(node)] = (qualified, kind)
+                symbol_nodes[node.id] = (qualified, kind)
                 header = _text(source, node)[: min(800, node.end_byte - node.start_byte)]
                 if kind == "CLASS":
                     for rel, target in re.findall(r"\b(extends|implements)\s+([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)", header):
@@ -268,7 +268,7 @@ class TreeSitterJSTSParser:
                     name = _identifier_text(source, name_node)
                     if name:
                         facts["symbols"].append({"name": name, "qualified_name": name, "kind": "FUNCTION", "line_start": node.start_point[0] + 1, "line_end": node.end_point[0] + 1})
-                        symbol_nodes[id(node)] = (name, "FUNCTION")
+                        symbol_nodes[node.id] = (name, "FUNCTION")
             elif node.type in {"import_statement", "export_statement"}:
                 facts["imports"].extend(self._parse_import(source, node))
                 if node.type == "export_statement":
@@ -291,8 +291,8 @@ class TreeSitterJSTSParser:
         def owner_for(node) -> str:
             p = node.parent
             while p is not None:
-                if id(p) in symbol_nodes:
-                    q, kind = symbol_nodes[id(p)]
+                if p.id in symbol_nodes:
+                    q, kind = symbol_nodes[p.id]
                     return _symbol_id(path, q, kind)
                 p = p.parent
             return _module_id(path)

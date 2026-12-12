@@ -273,6 +273,9 @@ def main() -> None:
         blocked_alias=run(sys.executable,GUARD,"--root",root,"gate","--action","read_file",
                           "--target","./app.css",ok=False)
         assert blocked_alias.returncode == 2
+        # Re-starting the same task must not wipe its evidence ledger.
+        restarted=output(run(sys.executable,GUARD,"--root",root,"start"))
+        assert restarted["status"]["blocked_actions"] >= 3
         # A change to an existing untracked binary file is a repository delta.
         pending=root/"new.bin"
         pending.write_bytes(b"first")
@@ -281,6 +284,13 @@ def main() -> None:
         pending.write_bytes(b"second")
         assert output(run(sys.executable,GUARD,"--root",root,"gate",
                           "--action","build","--target","local"))["allowed"]
+        # Repeated proven guard failures produce bounded cross-task guidance.
+        run(sys.executable,GUARD,"--root",root,"start","--task-id","T2","--task-type","FIX")
+        run(sys.executable,GUARD,"--root",root,"observe","--subject","menu","--claim","open","--source","dom","--value","true")
+        run(sys.executable,GUARD,"--root",root,"observe","--subject","menu","--claim","open","--source","screenshot","--value","false")
+        assert run(sys.executable,GUARD,"--root",root,"gate","--action","edit","--target","app.css",ok=False).returncode==2
+        learned=output(run(sys.executable,GUARD,"--root",root,"start","--task-id","T3","--task-type","FIX"))
+        assert any("conflicting" in hint for hint in learned["status"]["adaptive_hints"])
 
     print("PASS: v0.10 Execution Intelligence fixture")
 

@@ -77,9 +77,53 @@ def start(root: Path, task_id: str | None = None, task_type: str | None = None) 
     active = read_json(state_root(root) / "tasks/active.json", {})
     resolved_id = task_id or active.get("id") or ""
     resolved_type = (task_type or active.get("type") or "").upper()
+    previous = load_state(root)
+    if resolved_id and previous.get("task_id") == resolved_id:
+        return previous
+    if previous.get("task_id"):
+        archive_learning(root, previous)
     state = blank_state(resolved_id, resolved_type)
+    state["adaptive_hints"] = adaptive_hints(root)
     save_state(root, state)
     return state
+
+
+LEARNING_PATH = "runtime/learning-summary.json"
+LEARNING_RULES = {
+    "contradiction": "Resolve conflicting source/runtime observations before mutation.",
+    "unstabilized": "Observe DOM/runtime state and render stabilization before relying on screenshots.",
+    "no evidence or repository-state delta": "Before repeating a probe or build, identify the new evidence it can produce.",
+    "no concrete evidence basis": "Establish material source/runtime evidence before a fix.",
+    "rejected": "Use a discriminating observation before revisiting a rejected hypothesis.",
+}
+
+
+def archive_learning(root: Path, state: dict) -> None:
+    # Only fixed pattern keys and aggregate task counts are retained; never
+    # store prompts, source text, raw actions, observations, or hypotheses.
+    path = state_root(root) / LEARNING_PATH
+    summary = read_json(path, {"counts": {}, "last_task": ""})
+    task = state.get("task_id")
+    if not task or summary.get("last_task") == task:
+        return
+    seen = set()
+    for decision in state.get("gate_decisions", []):
+        if decision.get("allowed"):
+            continue
+        for blocker in decision.get("blockers", []):
+            seen.update(key for key in LEARNING_RULES if key in blocker)
+    counts = summary.setdefault("counts", {})
+    for key in seen:
+        counts[key] = int(counts.get(key, 0)) + 1
+    summary["last_task"] = task
+    write_json(path, summary)
+
+
+def adaptive_hints(root: Path) -> list[str]:
+    summary = read_json(state_root(root) / LEARNING_PATH, {})
+    counts = summary.get("counts", {})
+    return [message for key,message in LEARNING_RULES.items()
+            if int(counts.get(key,0)) >= 2]
 
 
 def latest_observations(state: dict) -> list[dict]:
@@ -218,6 +262,10 @@ def upsert_hypothesis(
         item = None
         hypothesis_id = f"H{len(state['hypotheses']) + 1:03d}"
 
+    if (item is not None and item.get("status") == "REJECTED"
+            and normalized_status != "REJECTED"
+            and item.get("rejected_evidence_fingerprint") == evidence_fingerprint(state)):
+        raise ValueError("rejected hypothesis requires new material observations before reopening")
     if item is None:
         if not statement:
             raise ValueError("new hypothesis requires --statement")
@@ -432,6 +480,7 @@ def status_report(state: dict) -> dict:
         "schema_version": SCHEMA_VERSION,
         "task_id": state.get("task_id", ""),
         "task_type": state.get("task_type", ""),
+        "adaptive_hints": state.get("adaptive_hints", []),
         "observations": len(state.get("observations", [])),
         "hypotheses": {
             "open": sum(1 for h in hypotheses if h.get("status") == "OPEN"),

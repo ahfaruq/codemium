@@ -55,6 +55,12 @@ def main() -> None:
         assert parsers["src/view.tsx"] == "tree-sitter-tsx"
         assert parsers["src/legacy.js"] == "tree-sitter-javascript"
         assert graph["coverage"]["cross_language_edges"] > 0
+        # Tree-sitter Python wrappers may differ across tree traversals.
+        # CALLS edges must still originate at the actual enclosing symbol.
+        legacy=[n for n in graph["nodes"] if n.get("path")=="src/legacy.js"
+                and n.get("type")=="SYMBOL" and n.get("label")=="plusOne"][0]
+        assert any(e["relation"]=="CALLS" and e["source"]==legacy["id"]
+                   and e.get("source_file")=="src/legacy.js" for e in graph["edges"])
 
         add_nodes = [n for n in graph["nodes"] if n.get("type") == "SYMBOL" and n.get("path") == "src/math.ts" and n.get("label") == "add"]
         assert len(add_nodes) == 1
