@@ -140,10 +140,14 @@ def apply_structural_escalation(task: dict, root: Path, model: str | None = None
 
 def main() -> None:
     ap = argparse.ArgumentParser(); ap.add_argument("--root", default="."); ap.add_argument("--request", required=True)
-    ap.add_argument("--depth", choices=["auto", "fast", "deep", "critical"], default="auto"); ap.add_argument("--host", choices=sorted(HOSTS)); ap.add_argument("--model"); ap.add_argument("--host-effort", choices=EFFORT_ORDER); ap.add_argument("--no-write", action="store_true")
+    ap.add_argument("--depth", choices=["auto", "fast", "deep", "critical"], default="auto"); ap.add_argument("--host", choices=sorted(HOSTS)); ap.add_argument("--model"); ap.add_argument("--host-effort", choices=EFFORT_ORDER); ap.add_argument("--no-write", action="store_true"); ap.add_argument("--session-id"); ap.add_argument("--turn-id")
     ns = ap.parse_args(); root = Path(ns.root).resolve()
     task = compile_task(ns.request, ns.depth, ns.model, ns.host_effort, ns.host)
     task = apply_structural_escalation(task, root, ns.model, ns.host_effort, ns.host)
+    if bool(ns.session_id) != bool(ns.turn_id):
+        ap.error("--session-id and --turn-id must be supplied together")
+    if ns.session_id:
+        task["host_turn"] = {"session_id": ns.session_id, "turn_id": ns.turn_id}
     if not ns.no_write:
         if not state_root(root).exists(): init_project_brain(root, emit=False)
         p = state_root(root) / "tasks/active.json"; p.parent.mkdir(parents=True, exist_ok=True); write_json(p, task)

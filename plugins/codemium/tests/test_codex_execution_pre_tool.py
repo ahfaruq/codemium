@@ -18,9 +18,17 @@ from execution_guard import start, add_observation
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
+        subprocess.run(["git","init","-q",str(root)],check=True)
+        subprocess.run(["git","-C",str(root),"config","user.email","fixture@example.com"],check=True)
+        subprocess.run(["git","-C",str(root),"config","user.name","Fixture"],check=True)
+        (root/"app.css").write_text("body {}")
+        subprocess.run(["git","-C",str(root),"add","app.css"],check=True)
+        subprocess.run(["git","-C",str(root),"commit","-qm","initial"],check=True)
         active=root/".codemium/tasks/active.json"
         lifecycle.begin_gate(root,"session","turn")
-        lifecycle.atomic_json(active,{"id":"T1","type":"FIX","created_at":lifecycle.now_iso()})
+        lifecycle.atomic_json(active,{"id":"T1","type":"FIX","created_at":lifecycle.now_iso(),
+            "host_turn":{"session_id":"session","turn_id":"turn"},
+            "execution_policy":{"ui_stabilization_required":True}})
         payload={"hook_event_name":"PreToolUse","tool_name":"apply_patch","cwd":str(root),
                  "session_id":"session","turn_id":"turn","tool_input":{"command":"patch"}}
         def invoke(**changes):
@@ -43,7 +51,20 @@ def main():
         assert not denied(invoke(turn_id="other"))
         add_observation(root,"menu","open","screenshot",True,stabilized=True)
         assert not denied(invoke())
-    print("PASS: native pre-tool payload fixture")
+        build={"tool_name":"Bash","tool_input":{"command":"npm run build"}}
+        assert not denied(invoke(**build))
+        assert invoke(hook_event_name="PostToolUse",tool_use_id="call-1",tool_response={"exit":0},**build)=={}
+        assert denied(invoke(**build)), "same completed build without evidence delta"
+        add_observation(root,"build","dependency-state","runtime","new revision")
+        assert not denied(invoke(**build))
+        lifecycle.begin_gate(root,"other-session","other-turn")
+        assert denied(invoke(session_id="other-session",turn_id="other-turn"))
+        assert not denied(invoke(tool_name="Bash",tool_input={"command":"git status"},
+                                 session_id="other-session",turn_id="other-turn"))
+        assert not denied(invoke(tool_name="mcp__filesystem__read_file"))
+        add_observation(root,"menu","open","screenshot",False,stabilized=False)
+        assert denied(invoke(tool_name="mcp__filesystem__write_file",tool_input={"path":"app.css"}))
+    print("PASS: native pre/post-tool payload fixture")
 
 
 if __name__ == "__main__":

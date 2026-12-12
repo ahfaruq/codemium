@@ -47,6 +47,9 @@ def main() -> None:
             fail(f"{event} must route through project_brain_dispatch.py")
 
     pre= configured.get("PreToolUse", [])
+    post=configured.get("PostToolUse", [])
+    if not post or "execution_pre_tool.py" not in post[0]["hooks"][0]["command"]:
+        fail("missing native execution post-tool receipt hook")
     if not pre or "execution_pre_tool.py" not in pre[0]["hooks"][0]["command"]:
         fail("missing native execution pre-tool hook")
     pre_test = PLUGIN / "tests" / "test_codex_execution_pre_tool.py"

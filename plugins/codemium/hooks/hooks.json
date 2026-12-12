@@ -1,5 +1,5 @@
 {
-  "description": "Codemium Project Brain lifecycle enforcement and retrieval fast path for repository-bound Codex tasks.",
+  "description": "Codemium Project Brain lifecycle and explicit native execution gates.",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -30,7 +30,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|apply_patch",
+        "matcher": "^(Bash|apply_patch|mcp__filesystem__(write_file|edit_file|move_file|create_directory))$",
         "hooks": [
           {
             "type": "command",
@@ -38,6 +38,20 @@
             "commandWindows": "python -c \"import os,runpy; runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'hooks','execution_pre_tool.py'), run_name='__main__')\"",
             "timeout": 15,
             "statusMessage": "Checking Codemium execution evidence"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c \"import os,runpy; runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'hooks','execution_pre_tool.py'), run_name='__main__')\"",
+            "commandWindows": "python -c \"import os,runpy; runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'hooks','execution_pre_tool.py'), run_name='__main__')\"",
+            "timeout": 15,
+            "statusMessage": "Recording Codemium native completion"
           }
         ]
       }

@@ -56,6 +56,7 @@ def blank_state(task_id: str = "", task_type: str = "") -> dict:
         "hypotheses": [],
         "actions": [],
         "gate_decisions": [],
+        "native_completions": [],
     }
 
 
@@ -65,7 +66,7 @@ def load_state(root: Path) -> dict:
         return blank_state()
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported execution-intelligence schema: {data.get('schema_version')}")
-    for key in ["observations", "hypotheses", "actions", "gate_decisions"]:
+    for key in ["observations", "hypotheses", "actions", "gate_decisions", "native_completions"]:
         data.setdefault(key, [])
     return data
 
@@ -387,7 +388,8 @@ def gate_action(
         a for a in state.get("actions", [])
         if a.get("signature") == signature
     ]
-    if action_key in REPEAT_SENSITIVE_ACTIONS and repeated:
+    native_repeat = any(row.get("signature") == signature for row in state.get("native_completions", []))
+    if action_key in REPEAT_SENSITIVE_ACTIONS and (repeated or native_repeat):
         blockers.append("same action/target is being repeated with no evidence or repository-state delta")
 
     no_gain_repeat = [
@@ -426,6 +428,23 @@ def gate_action(
         "contradictions": contradictions,
         "stop_recommended": bool(blockers),
     }
+
+
+def record_native_completion(root: Path, action: str, target: str, tool_use_id: str) -> None:
+    """A completed host tool receipt is not a claim of useful work or success."""
+    state=load_state(root)
+    entries=state["native_completions"]
+    if any(item["tool_use_id"]==tool_use_id for item in entries):
+        return
+    # Only accept a matching allowed pre-tool decision in this task.
+    if not any(g.get("allowed") and g.get("action")==action and g.get("target")==target
+               for g in state.get("gate_decisions", [])):
+        return
+    evidence_fp=evidence_fingerprint(state)
+    repo_fp=repo_state(root)
+    entries.append({"tool_use_id":tool_use_id,"action":action,"target":target,
+                    "signature":_action_signature(action,target,evidence_fp,repo_fp)})
+    save_state(root,state)
 
 
 def record_action(
@@ -492,6 +511,7 @@ def status_report(state: dict) -> dict:
         },
         "contradictions": unresolved_contradictions(state),
         "actions": len(actions),
+        "native_completions": len(state.get("native_completions", [])),
         "useful_actions": useful,
         "waste_actions": waste,
         "blocked_actions": blocked,

@@ -593,6 +593,10 @@ def handle_user_prompt(data: dict[str, Any]) -> None:
     context_text = (
         "A deterministic Project Brain persistence gate is active at the canonical project root, shared across Local and linked worktrees. "
         "Source/product code may remain read-only while .codemium bookkeeping is updated. Complete the investigation/implementation first. "
+        "For engineering work, compile the task before mutating any file or building/deploying. "
+        f"Pass --session-id {json.dumps(session_id)} --turn-id {json.dumps(turn_id)} to task_compiler.py "
+        "using the actual working-tree root. This binds Execution Guard to this turn; do not reuse another turn's task. "
+        "Record source/runtime evidence for fixes before mutating. "
         "Before your final answer, finalize this exact gate. If no durable project knowledge was learned, run:\n\n"
         f"{empty_finalize_command(root, record)}\n\n"
         "If durable knowledge was learned, replace [] with a JSON array containing only durable source-backed facts with kind, text, source, and optional why/risk. "
