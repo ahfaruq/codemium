@@ -35,6 +35,7 @@ def main() -> None:
     result = subprocess.run([sys.executable, str(TEST)], cwd=ROOT, text=True, capture_output=True)
     if result.returncode != 0:
         sys.stdout.write(result.stdout); sys.stderr.write(result.stderr); fail("polyglot fixture failed")
+    subprocess.run([sys.executable, str(ROOT / "plugins/codemium/tests/test_extended_polyglot.py")], cwd=ROOT, check=True)
     print(json.dumps({"status": "pass", "version": (ROOT / "VERSION").read_text(encoding="utf-8").strip(), "scope": "polyglot-intelligence", "checked": ["parser abstraction", "Tree-sitter JavaScript", "Tree-sitter TypeScript", "Tree-sitter TSX", "cross-language import/symbol/call graph", "symbol-aware impact", "prioritized test intelligence"]}, indent=2))
     print("PASS: Codemium v0.8 Polyglot Intelligence")
 
