@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import posixpath
+import re
 from pathlib import Path
 from typing import Any
 
@@ -30,12 +32,13 @@ def normalize_value(value: Any) -> Any:
         return value
     if isinstance(value, (int, float)):
         return value
-    text = str(value).strip().lower().replace(" ", "_")
-    if text in TRUE_VALUES:
+    original = str(value).strip()
+    normalized = original.lower().replace(" ", "_")
+    if normalized in TRUE_VALUES:
         return True
-    if text in FALSE_VALUES:
+    if normalized in FALSE_VALUES:
         return False
-    return text
+    return original
 
 
 def _canonical_digest(value: Any) -> str:
@@ -53,6 +56,7 @@ def blank_state(task_id: str = "", task_type: str = "") -> dict:
         "hypotheses": [],
         "actions": [],
         "gate_decisions": [],
+        "native_completions": [],
     }
 
 
@@ -62,7 +66,7 @@ def load_state(root: Path) -> dict:
         return blank_state()
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported execution-intelligence schema: {data.get('schema_version')}")
-    for key in ["observations", "hypotheses", "actions", "gate_decisions"]:
+    for key in ["observations", "hypotheses", "actions", "gate_decisions", "native_completions"]:
         data.setdefault(key, [])
     return data
 
@@ -75,16 +79,62 @@ def start(root: Path, task_id: str | None = None, task_type: str | None = None) 
     active = read_json(state_root(root) / "tasks/active.json", {})
     resolved_id = task_id or active.get("id") or ""
     resolved_type = (task_type or active.get("type") or "").upper()
+    previous = load_state(root)
+    if resolved_id and previous.get("task_id") == resolved_id:
+        return previous
+    if previous.get("task_id"):
+        archive_learning(root, previous)
     state = blank_state(resolved_id, resolved_type)
+    state["adaptive_hints"] = adaptive_hints(root)
     save_state(root, state)
     return state
+
+
+LEARNING_PATH = "runtime/learning-summary.json"
+LEARNING_RULES = {
+    "contradiction": "Resolve conflicting source/runtime observations before mutation.",
+    "unstabilized": "Observe DOM/runtime state and render stabilization before relying on screenshots.",
+    "no evidence or repository-state delta": "Before repeating a probe or build, identify the new evidence it can produce.",
+    "no concrete evidence basis": "Establish material source/runtime evidence before a fix.",
+    "rejected": "Use a discriminating observation before revisiting a rejected hypothesis.",
+}
+
+
+def archive_learning(root: Path, state: dict) -> None:
+    # Only fixed pattern keys and aggregate task counts are retained; never
+    # store prompts, source text, raw actions, observations, or hypotheses.
+    path = state_root(root) / LEARNING_PATH
+    summary = read_json(path, {"counts": {}, "last_task": ""})
+    task = state.get("task_id")
+    if not task or summary.get("last_task") == task:
+        return
+    seen = set()
+    for decision in state.get("gate_decisions", []):
+        if decision.get("allowed"):
+            continue
+        for blocker in decision.get("blockers", []):
+            seen.update(key for key in LEARNING_RULES if key in blocker)
+    counts = summary.setdefault("counts", {})
+    for key in seen:
+        counts[key] = int(counts.get(key, 0)) + 1
+    summary["last_task"] = task
+    write_json(path, summary)
+
+
+def adaptive_hints(root: Path) -> list[str]:
+    summary = read_json(state_root(root) / LEARNING_PATH, {})
+    counts = summary.get("counts", {})
+    return [message for key,message in LEARNING_RULES.items()
+            if int(counts.get(key,0)) >= 2]
 
 
 def latest_observations(state: dict) -> list[dict]:
     latest: dict[tuple[str, str, str], dict] = {}
     for obs in state.get("observations", []):
         key = (str(obs.get("subject", "")), str(obs.get("claim", "")), str(obs.get("source", "")))
-        latest[key] = obs
+        # A diagnostic note must not replace an existing material observation.
+        if obs.get("material", True) or not latest.get(key, {}).get("material", False):
+            latest[key] = obs
     return list(latest.values())
 
 
@@ -115,7 +165,10 @@ def evidence_snapshot(state: dict) -> dict:
 
 
 def evidence_fingerprint(state: dict) -> str:
-    return _canonical_digest(evidence_snapshot(state))
+    # Hypothesis labels and non-material notes are not new observations.
+    snapshot=evidence_snapshot(state)
+    return _canonical_digest([o for o in snapshot["observations"]
+                              if o.get("material", True)])
 
 
 def unresolved_contradictions(state: dict) -> list[dict]:
@@ -213,6 +266,10 @@ def upsert_hypothesis(
         item = None
         hypothesis_id = f"H{len(state['hypotheses']) + 1:03d}"
 
+    if (item is not None and item.get("status") == "REJECTED"
+            and normalized_status != "REJECTED"
+            and item.get("rejected_evidence_fingerprint") == evidence_fingerprint(state)):
+        raise ValueError("rejected hypothesis requires new material observations before reopening")
     if item is None:
         if not statement:
             raise ValueError("new hypothesis requires --statement")
@@ -253,19 +310,24 @@ def _latest_negative_unstabilized_screenshot(state: dict) -> dict | None:
     return None
 
 
+def canonical_action(action: str, target: str) -> tuple[str, str]:
+    key=action.lower().strip()
+    key={"read_file":"inspect", "inspect_file":"inspect",
+         "write_file":"edit", "apply_patch":"edit"}.get(key,key)
+    value=target.strip()
+    # Normalize unambiguous relative path spelling, not command arguments,
+    # URL query strings, case, or parent traversal across symlinks.
+    if key in {"inspect","edit","mutation"} and re.fullmatch(r"[\w./-]+", value):
+        if not value.startswith("/") and ".." not in value.split("/"):
+            value=posixpath.normpath(value)
+    return key,value
+
+
 def _action_signature(action: str, target: str, evidence_fp: str, repo_fp: str) -> str:
+    key,value=canonical_action(action,target)
     return _canonical_digest(
-        {
-            "action": action.lower().strip(),
-            "target": target.strip(),
-            "evidence": evidence_fp,
-            "repo": repo_fp,
-        }
+        {"action":key,"target":value,"evidence":evidence_fp,"repo":repo_fp}
     )
-
-
-def _substantive(text: str | None) -> bool:
-    return bool(text and len(text.strip()) >= 12)
 
 
 def gate_action(
@@ -280,7 +342,7 @@ def gate_action(
     override_reason: str | None = None,
 ) -> dict:
     state = load_state(root)
-    action_key = action.lower().strip()
+    action_key, target = canonical_action(action, target)
     basis_set = {x.lower().strip() for x in (basis or []) if x.strip()}
     if action_key in MUTATING_ACTIONS:
         mutation = True
@@ -304,9 +366,9 @@ def gate_action(
 
     task_type = str(state.get("task_type", "")).upper()
     if mutation and task_type in {"FIX", "REVIEW"}:
-        has_evidence = bool(state.get("observations")) or any(
-            h.get("status") == "CONFIRMED" for h in state.get("hypotheses", [])
-        )
+        has_evidence = any(o.get("material",True) and
+                           o.get("normalized_value") is not None
+                           for o in latest_observations(state))
         if not has_evidence and "task" not in basis_set and "architecture" not in basis_set:
             blockers.append("FIX/REVIEW mutation has no concrete evidence basis")
 
@@ -326,7 +388,8 @@ def gate_action(
         a for a in state.get("actions", [])
         if a.get("signature") == signature
     ]
-    if action_key in REPEAT_SENSITIVE_ACTIONS and repeated:
+    native_repeat = any(row.get("signature") == signature for row in state.get("native_completions", []))
+    if action_key in REPEAT_SENSITIVE_ACTIONS and (repeated or native_repeat):
         blockers.append("same action/target is being repeated with no evidence or repository-state delta")
 
     no_gain_repeat = [
@@ -336,10 +399,8 @@ def gate_action(
         blockers.append("previous equivalent action produced no information gain")
 
     overridden = False
-    if blockers and _substantive(override_reason):
-        overridden = True
-        warnings.extend(f"OVERRIDDEN: {b}" for b in blockers)
-        blockers = []
+    if blockers and override_reason:
+        warnings.append("Override text is audit-only; record new material evidence and re-evaluate the gate.")
 
     decision = {
         "id": f"G{len(state['gate_decisions']) + 1:04d}",
@@ -369,6 +430,23 @@ def gate_action(
     }
 
 
+def record_native_completion(root: Path, action: str, target: str, tool_use_id: str) -> None:
+    """A completed host tool receipt is not a claim of useful work or success."""
+    state=load_state(root)
+    entries=state["native_completions"]
+    if any(item["tool_use_id"]==tool_use_id for item in entries):
+        return
+    # Only accept a matching allowed pre-tool decision in this task.
+    if not any(g.get("allowed") and g.get("action")==action and g.get("target")==target
+               for g in state.get("gate_decisions", [])):
+        return
+    evidence_fp=evidence_fingerprint(state)
+    repo_fp=repo_state(root)
+    entries.append({"tool_use_id":tool_use_id,"action":action,"target":target,
+                    "signature":_action_signature(action,target,evidence_fp,repo_fp)})
+    save_state(root,state)
+
+
 def record_action(
     root: Path,
     *,
@@ -388,8 +466,8 @@ def record_action(
     item = {
         "id": f"A{len(state['actions']) + 1:04d}",
         "at": now_iso(),
-        "action": action.lower().strip(),
-        "target": target,
+        "action": canonical_action(action,target)[0],
+        "target": canonical_action(action,target)[1],
         "outcome": normalized_outcome,
         "information_gain": normalized_outcome == "NEW_EVIDENCE",
         "useful": normalized_outcome in USEFUL_OUTCOMES,
@@ -424,6 +502,7 @@ def status_report(state: dict) -> dict:
         "schema_version": SCHEMA_VERSION,
         "task_id": state.get("task_id", ""),
         "task_type": state.get("task_type", ""),
+        "adaptive_hints": state.get("adaptive_hints", []),
         "observations": len(state.get("observations", [])),
         "hypotheses": {
             "open": sum(1 for h in hypotheses if h.get("status") == "OPEN"),
@@ -432,6 +511,7 @@ def status_report(state: dict) -> dict:
         },
         "contradictions": unresolved_contradictions(state),
         "actions": len(actions),
+        "native_completions": len(state.get("native_completions", [])),
         "useful_actions": useful,
         "waste_actions": waste,
         "blocked_actions": blocked,

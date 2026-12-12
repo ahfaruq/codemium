@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import uuid
 from pathlib import Path
 
 from common import now_iso, read_json, state_root, write_json
-from graph_query import find_nodes
+from graph_query import find_nodes, terms
+from execution_guard import start as start_execution
 from project_brain import init as init_project_brain
 from reasoning_profile import EFFORT_ORDER, HOSTS, resolve_reasoning_profile
 
@@ -23,8 +26,10 @@ def classify(text: str) -> str:
     if any(x in t for x in ["migration", "migrate", "schema change", "database upgrade"]): return "MIGRATION"
     if any(x in t for x in ["review", "audit pr", "code review"]): return "REVIEW"
     if any(x in t for x in ["refactor", "cleanup architecture", "simplify code"]): return "REFACTOR"
-    if any(x in t for x in ["test", "coverage", "spec case"]) and not any(x in t for x in ["bug", "fix", "error", "fail"]): return "TEST"
-    if any(x in t for x in ["bug", "fix", "error", "fail", "broken", "duplicate", "stuck", "wrong", "tidak", "kenapa"]): return "FIX"
+    # Match repair words, not prefixes inside fixture, suffix, or similar identifiers.
+    repair = bool(re.search(r"\b(?:bugs?|fix(?:es|ed|ing)?|errors?|fail(?:s|ed|ing|ure|ures)?|broken|duplicates?|stuck|wrong|tidak|kenapa)\b", t))
+    if re.search(r"\b(?:tests?|testing|coverage|spec case)\b", t) and not repair: return "TEST"
+    if repair: return "FIX"
     return "BUILD"
 
 
@@ -95,7 +100,7 @@ def compile_task(text: str, requested_depth: str = "auto", model: str | None = N
         "BUILD": "reuse-first; minimum justified architecture",
     }[mode]
     return {
-        "id": "T" + now_iso().replace("-", "").replace(":", "").replace("T", "")[:14], "type": mode,
+        "id": "T" + now_iso().replace("-", "").replace(":", "").replace("T", "")[:14] + "-" + uuid.uuid4().hex[:12], "type": mode,
         "request": text, "objective": text.strip(), "expected_behavior": "derive from request/evidence before editing",
         "likely_domain": [], "acceptance": [
             "requested behavior is satisfied",
@@ -113,7 +118,16 @@ def compile_task(text: str, requested_depth: str = "auto", model: str | None = N
 def apply_structural_escalation(task: dict, root: Path, model: str | None = None, host_effort: str | None = None, host: str | None = None) -> dict:
     graph = read_json(state_root(root) / "repository/graph.json", {})
     if graph.get("schema_version", 0) < 2: return task
-    seeds = find_nodes(graph, task["request"], limit=8)
+    # Search rankings can contain weak substring matches (e.g. "on" in
+    # session.py). Escalation requires an actual identifier/path token match.
+    query_terms=terms(task["request"])-{"fix","build","change","update","review","investigate","add","test","bug","behavior"}
+    def strong_match(node):
+        fields=[str(node.get(key,"")).lower() for key in ("label","qualified_name","path")]
+        components=set(re.findall(r"[a-z0-9]+"," ".join(fields)))
+        return any(term in fields or term in components or
+                   (len(term)>=3 and re.search(r"(?<![a-z0-9])"+re.escape(term)+r"(?![a-z0-9])"," ".join(fields)))
+                   for term in query_terms)
+    seeds = [node for node in find_nodes(graph,task["request"],limit=40) if strong_match(node)][:8]
     if not seeds: return task
     seed_ids = {x["id"] for x in seeds}
     high_terms = ["auth", "permission", "security", "payment", "billing", "migration", "secret", "token"]
@@ -138,13 +152,20 @@ def apply_structural_escalation(task: dict, root: Path, model: str | None = None
 
 def main() -> None:
     ap = argparse.ArgumentParser(); ap.add_argument("--root", default="."); ap.add_argument("--request", required=True)
-    ap.add_argument("--depth", choices=["auto", "fast", "deep", "critical"], default="auto"); ap.add_argument("--host", choices=sorted(HOSTS)); ap.add_argument("--model"); ap.add_argument("--host-effort", choices=EFFORT_ORDER); ap.add_argument("--no-write", action="store_true")
+    ap.add_argument("--depth", choices=["auto", "fast", "deep", "critical"], default="auto"); ap.add_argument("--host", choices=sorted(HOSTS)); ap.add_argument("--model"); ap.add_argument("--host-effort", choices=EFFORT_ORDER); ap.add_argument("--no-write", action="store_true"); ap.add_argument("--session-id"); ap.add_argument("--turn-id")
     ns = ap.parse_args(); root = Path(ns.root).resolve()
     task = compile_task(ns.request, ns.depth, ns.model, ns.host_effort, ns.host)
     task = apply_structural_escalation(task, root, ns.model, ns.host_effort, ns.host)
+    if bool(ns.session_id) != bool(ns.turn_id):
+        ap.error("--session-id and --turn-id must be supplied together")
+    if ns.session_id:
+        task["host_turn"] = {"session_id": ns.session_id, "turn_id": ns.turn_id}
     if not ns.no_write:
         if not state_root(root).exists(): init_project_brain(root, emit=False)
         p = state_root(root) / "tasks/active.json"; p.parent.mkdir(parents=True, exist_ok=True); write_json(p, task)
+        execution = start_execution(root, task["id"], task["type"])
+        task["execution_policy"]["adaptive_hints"] = execution.get("adaptive_hints", [])
+        write_json(p, task)
     print(json.dumps(task, ensure_ascii=False, indent=2))
 
 

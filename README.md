@@ -125,7 +125,7 @@ TESTS
 DEPENDS_ON
 ```
 
-Python uses standard-library AST extraction. JavaScript, JSX, TypeScript, and TSX can use Tree-sitter when the optional runtime is installed.
+Python uses standard-library AST extraction. The optional Tree-sitter runtime supports JavaScript, JSX, TypeScript, TSX, Go, Rust, Java, PHP, and C# syntax extraction. Extended-language adapters expose symbols, syntactic calls and straightforward imports; they do not claim compiler-level semantic resolution. Other languages and unavailable or invalid grammars fall back with explicit capability reporting.
 
 The graph guides navigation and impact analysis. Source code and runtime/test evidence remain authoritative.
 

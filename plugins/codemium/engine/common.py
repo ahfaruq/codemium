@@ -59,6 +59,34 @@ def repo_state(root: Path) -> str:
     head=git(root,'rev-parse','HEAD') or 'nogit'
     diff=git(root,'diff','--binary') or ''
     staged=git(root,'diff','--cached','--binary') or ''
-    untracked=git(root,'ls-files','--others','--exclude-standard') or ''
-    payload='\n'.join([head,diff,staged,untracked]).encode()
-    return sha256_bytes(payload)[:20]
+    # Hash actual untracked content, including binary files and symlink targets.
+    # Exclude Codemium's own transient state from the repository evidence.
+    digest=hashlib.sha256()
+    digest.update(json.dumps([head,diff,staged], ensure_ascii=True).encode())
+    try:
+        top=git(root,'rev-parse','--show-toplevel')
+        base=Path(top) if top else root
+        proc=subprocess.run(['git','-C',str(base),'ls-files','--others',
+                             '--exclude-standard','-z'],capture_output=True,timeout=15)
+        if proc.returncode:
+            raise OSError('git ls-files failed')
+        for raw in sorted(filter(None,proc.stdout.split(b'\0'))):
+            name=os.fsdecode(raw)
+            if name.split('/')[0] in IGNORE_DIRS:
+                continue
+            path=base/name
+            digest.update(raw+b'\0')
+            if path.is_symlink():
+                digest.update(b'link\0'+os.fsencode(os.readlink(path)))
+            elif path.is_file():
+                content=hashlib.sha256()
+                with path.open('rb') as stream:
+                    for chunk in iter(lambda: stream.read(1024*1024),b''):
+                        content.update(chunk)
+                digest.update(b'file\0'+content.digest())
+            else:
+                digest.update(b'missing\0')
+    except (OSError,subprocess.TimeoutExpired):
+        # Do not claim unchanged evidence after an incomplete scan.
+        digest.update(b'incomplete\0'+os.urandom(16))
+    return digest.hexdigest()[:20]

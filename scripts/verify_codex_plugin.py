@@ -46,7 +46,15 @@ def main() -> None:
         if "project_brain_dispatch.py" not in command_text:
             fail(f"{event} must route through project_brain_dispatch.py")
 
-    for path in (HOOK_SCRIPT, DISPATCH_SCRIPT, HOOK_TEST, FAST_PATH_TEST, CANONICAL_ROOT_TEST):
+    pre= configured.get("PreToolUse", [])
+    post=configured.get("PostToolUse", [])
+    if not post or "execution_pre_tool.py" not in post[0]["hooks"][0]["command"]:
+        fail("missing native execution post-tool receipt hook")
+    if not pre or "execution_pre_tool.py" not in pre[0]["hooks"][0]["command"]:
+        fail("missing native execution pre-tool hook")
+    pre_test = PLUGIN / "tests" / "test_codex_execution_pre_tool.py"
+    pre_script = PLUGIN / "hooks" / "execution_pre_tool.py"
+    for path in (HOOK_SCRIPT, DISPATCH_SCRIPT, HOOK_TEST, FAST_PATH_TEST, CANONICAL_ROOT_TEST, pre_test, pre_script):
         if not path.exists():
             fail(f"missing {path.relative_to(ROOT)}")
         py_compile.compile(str(path), doraise=True)
@@ -89,6 +97,7 @@ def main() -> None:
         (HOOK_TEST, "Codex persistence hook fixture"),
         (FAST_PATH_TEST, "Codex Project Brain memory-mode fixture"),
         (CANONICAL_ROOT_TEST, "Codex canonical Project Brain root fixture"),
+        (pre_test, "Codex native execution pre-tool fixture"),
     ):
         result = subprocess.run(
             [sys.executable, str(fixture)],

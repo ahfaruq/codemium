@@ -53,7 +53,7 @@ def main() -> None:
         if phrase not in brain:
             fail(f"Project Brain contract missing: {phrase}")
     parsers = (ENGINE / "parsers.py").read_text(encoding="utf-8")
-    for phrase in ["class ParserAdapter", "class PythonAstParser", "class TreeSitterJSTSParser", "class RegexFallbackParser", "fallback-regex", "PARSER_VERSION = \"3\""]:
+    for phrase in ["class ParserAdapter", "class PythonAstParser", "class TreeSitterJSTSParser", "class RegexFallbackParser", "fallback-regex", "PARSER_VERSION = \"6\""]:
         if phrase not in parsers:
             fail(f"parser abstraction contract missing: {phrase}")
     graph = (ENGINE / "repo_graph.py").read_text(encoding="utf-8")
@@ -129,6 +129,9 @@ def main() -> None:
     run_fixture(slop_fixture, "v0.9 Slop Guard")
     run_fixture(execution_fixture, "v0.10 Execution Intelligence")
     run_fixture(calibration, "v0.9 blocking calibration")
+    run_fixture(ROOT / "benchmarks/test_publication_gate.py", "competitive publication gate")
+    subprocess.run([sys.executable, str(ROOT / "benchmarks/measure_overhead.py")],
+                   cwd=ROOT, check=True)
 
     print(json.dumps({
         "status": "pass", "version": version, "scope": "codemium-core",

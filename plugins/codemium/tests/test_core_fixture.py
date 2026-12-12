@@ -50,6 +50,15 @@ def main() -> None:
         second = json.loads(run(sys.executable, ENGINE / "project_brain.py", "--root", root, "capture", "--entries", knowledge)); assert second["counts"] == {"added": 0, "reused": 2}
         status = json.loads(run(sys.executable, ENGINE / "project_brain.py", "--root", root, "status")); assert status["freshness"]["counts"]["FRESH"] == 2
 
+        # Discovery must skip ignored trees, oversized sources, and links.
+        (root / "src/node_modules/nested").mkdir(parents=True)
+        (root / "src/node_modules/nested/ignored.py").write_text("def ignored(): pass", encoding="utf-8")
+        (root / "src/oversized.py").write_bytes(b"x" * 2000001)
+        try:
+            (root / "src/alias.py").symlink_to(root / "src/auth/session.py")
+        except (OSError, NotImplementedError):
+            pass
+
         # v0.8 Graph v3 must preserve Python AST behavior even without optional Tree-sitter packages.
         first_build = json.loads(run(sys.executable, ENGINE / "repo_graph.py", "build", "--root", root))
         graph = json.loads((state / "repository/graph.json").read_text(encoding="utf-8"))

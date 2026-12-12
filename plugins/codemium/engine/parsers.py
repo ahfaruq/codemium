@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import ast
 import importlib
+from importlib import metadata as package_metadata
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-PARSER_VERSION = "3"
+PARSER_VERSION = "6"
 
 SYMBOL_PATTERNS = [
     ("FUNCTION", re.compile(r"^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)", re.M)),
@@ -251,12 +252,12 @@ class TreeSitterJSTSParser:
                 parent_names = []
                 p = node.parent
                 while p is not None:
-                    if id(p) in symbol_nodes:
-                        parent_names.append(symbol_nodes[id(p)][0])
+                    if p.id in symbol_nodes:
+                        parent_names.append(symbol_nodes[p.id][0])
                     p = p.parent
                 qualified = ".".join([*reversed(parent_names), name]) if parent_names else name
                 facts["symbols"].append({"name": name, "qualified_name": qualified, "kind": kind, "line_start": node.start_point[0] + 1, "line_end": node.end_point[0] + 1})
-                symbol_nodes[id(node)] = (qualified, kind)
+                symbol_nodes[node.id] = (qualified, kind)
                 header = _text(source, node)[: min(800, node.end_byte - node.start_byte)]
                 if kind == "CLASS":
                     for rel, target in re.findall(r"\b(extends|implements)\s+([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)", header):
@@ -268,7 +269,7 @@ class TreeSitterJSTSParser:
                     name = _identifier_text(source, name_node)
                     if name:
                         facts["symbols"].append({"name": name, "qualified_name": name, "kind": "FUNCTION", "line_start": node.start_point[0] + 1, "line_end": node.end_point[0] + 1})
-                        symbol_nodes[id(node)] = (name, "FUNCTION")
+                        symbol_nodes[node.id] = (name, "FUNCTION")
             elif node.type in {"import_statement", "export_statement"}:
                 facts["imports"].extend(self._parse_import(source, node))
                 if node.type == "export_statement":
@@ -291,8 +292,8 @@ class TreeSitterJSTSParser:
         def owner_for(node) -> str:
             p = node.parent
             while p is not None:
-                if id(p) in symbol_nodes:
-                    q, kind = symbol_nodes[id(p)]
+                if p.id in symbol_nodes:
+                    q, kind = symbol_nodes[p.id]
                     return _symbol_id(path, q, kind)
                 p = p.parent
             return _module_id(path)
@@ -332,6 +333,98 @@ class TreeSitterJSTSParser:
         return ParseResult(facts, f"tree-sitter-{dialect}", caps, {"deep": True, "language": language, "dialect": dialect, "has_error": bool(tree.root_node.has_error)})
 
 
+
+# Syntax-backed extraction with deliberately bounded capabilities. These
+# adapters do not claim compiler-level resolution, overload or dynamic dispatch.
+EXTENDED_GRAMMARS = {
+    "go": ("tree_sitter_go", "language", {"function_declaration":"FUNCTION","method_declaration":"METHOD","type_spec":"TYPE"}, {"call_expression"}, {"import_spec"}),
+    "rust": ("tree_sitter_rust", "language", {"function_item":"FUNCTION","struct_item":"CLASS","enum_item":"ENUM","trait_item":"INTERFACE","type_item":"TYPE","mod_item":"MODULE"}, {"call_expression"}, {"use_declaration"}),
+    "java": ("tree_sitter_java", "language", {"class_declaration":"CLASS","interface_declaration":"INTERFACE","enum_declaration":"ENUM","record_declaration":"CLASS","method_declaration":"METHOD","constructor_declaration":"METHOD"}, {"method_invocation","object_creation_expression"}, {"import_declaration"}),
+    "php": ("tree_sitter_php", "language_php", {"function_definition":"FUNCTION","method_declaration":"METHOD","class_declaration":"CLASS","interface_declaration":"INTERFACE","trait_declaration":"INTERFACE","enum_declaration":"ENUM"}, {"function_call_expression","member_call_expression","scoped_call_expression","object_creation_expression"}, {"namespace_use_clause"}),
+    "csharp": ("tree_sitter_c_sharp", "language", {"class_declaration":"CLASS","struct_declaration":"CLASS","interface_declaration":"INTERFACE","enum_declaration":"ENUM","record_declaration":"CLASS","method_declaration":"METHOD","constructor_declaration":"METHOD","local_function_statement":"FUNCTION"}, {"invocation_expression","object_creation_expression"}, {"using_directive"}),
+}
+
+
+class ExtendedTreeSitterParser:
+    name = "tree-sitter-extended"
+
+    def __init__(self, language: str):
+        self.language=language
+
+    def supports(self, path: str, language: str) -> bool:
+        return language == self.language
+
+    def grammar(self):
+        from tree_sitter import Language
+        module, entry, *_ = EXTENDED_GRAMMARS[self.language]
+        return Language(getattr(importlib.import_module(module),entry)())
+
+    def available(self) -> bool:
+        try:
+            self.grammar()
+            return True
+        except (ImportError, AttributeError, ValueError, TypeError, OSError):
+            return False
+
+    def parse(self, path: str, language: str, text: str) -> ParseResult:
+        from tree_sitter import Parser
+        _, _, definitions, call_types, import_types = EXTENDED_GRAMMARS[language]
+        source=text.encode("utf-8")
+        tree=Parser(self.grammar()).parse(source)
+        if tree.root_node.has_error:
+            raise ValueError("syntax tree contains errors")
+        facts=_empty_facts()
+        owners={}
+        for node in _walk(tree.root_node):
+            if node.type not in definitions:
+                continue
+            name=_identifier_text(source,_named_child(node,"name"))
+            if not name:
+                continue
+            kind=definitions[node.type]
+            parent=node.parent
+            while parent is not None and parent.id not in owners:
+                parent=parent.parent
+            qualified=(owners[parent.id][0]+"." if parent is not None else "")+name
+            owners[node.id]=(qualified,kind)
+            facts["symbols"].append({"name":name,"qualified_name":qualified,"kind":kind,
+                "line_start":node.start_point[0]+1,"line_end":node.end_point[0]+1})
+        for node in _walk(tree.root_node):
+            if node.type in call_types:
+                name=None
+                for field in ("function","name","type","constructor"):
+                    candidate=_named_child(node,field)
+                    if candidate is not None:
+                        name=_identifier_text(source,candidate)
+                        break
+                if not name:
+                    continue
+                parent=node.parent
+                while parent is not None and parent.id not in owners:
+                    parent=parent.parent
+                owner=_symbol_id(path,*owners[parent.id]) if parent is not None else _module_id(path)
+                facts["calls"].append({"source":owner,"target_name":name,
+                    "line":node.start_point[0]+1,"provenance":"DIRECT"})
+            elif node.type in import_types:
+                # Extract grammar-specific syntax, not imports from comments/strings.
+                raw=_text(source,node).strip().rstrip(";").strip()
+                if language=="go":
+                    target=_named_child(node,"path")
+                    raw=_string_value(source,target) if target is not None else ""
+                else:
+                    for prefix in ("import static ","import ","using ","use "):
+                        if raw.startswith(prefix):
+                            raw=raw[len(prefix):].strip()
+                            break
+                # Alias/group/wildcard imports need language-specific resolution.
+                # Retain only straightforward module names rather than invent bindings.
+                if re.fullmatch(r"[A-Za-z0-9_./:\\\\-]+",raw):
+                    facts["imports"].append({"module":raw,"imported":None,"alias":None,
+                        "line":node.start_point[0]+1,"provenance":"DIRECT"})
+        return ParseResult(facts,"tree-sitter-"+language,["symbols","calls","imports"],
+            {"deep":True,"language":language,"semantic_resolution":False,"has_error":False})
+
+
 class RegexFallbackParser:
     name = "fallback-regex"
     def supports(self, path: str, language: str) -> bool: return True
@@ -358,12 +451,20 @@ class RegexFallbackParser:
         return ParseResult(facts, self.name, ["symbols", "imports", "calls"], {"deep": False, "language": language})
 
 
-PARSERS: list[ParserAdapter] = [PythonAstParser(), TreeSitterJSTSParser(), RegexFallbackParser()]
+PARSERS: list[ParserAdapter] = [PythonAstParser(), TreeSitterJSTSParser(), *[ExtendedTreeSitterParser(lang) for lang in EXTENDED_GRAMMARS], RegexFallbackParser()]
 
 
 def parser_runtime() -> dict:
     ts = next(p for p in PARSERS if isinstance(p, TreeSitterJSTSParser))
-    return {"parser_version": PARSER_VERSION, "tree_sitter_available": ts.available(), "deep_languages": ["python"] + (["javascript", "typescript", "tsx"] if ts.available() else [])}
+    versions={}
+    for name in ("tree-sitter","tree-sitter-javascript","tree-sitter-typescript",
+                 *[entry[0].replace("_","-") for entry in EXTENDED_GRAMMARS.values()]):
+        try: versions[name]=package_metadata.version(name)
+        except package_metadata.PackageNotFoundError: versions[name]=None
+    return {"parser_version": PARSER_VERSION, "grammar_versions": versions,
+            "tree_sitter_available": ts.available(),
+            "deep_languages": ["python"] + (["javascript", "typescript", "tsx"] if ts.available() else []) +
+                [p.language for p in PARSERS if isinstance(p, ExtendedTreeSitterParser) and p.available()]}
 
 
 def parse_source(path: str, language: str, text: str) -> ParseResult:
@@ -372,7 +473,10 @@ def parse_source(path: str, language: str, text: str) -> ParseResult:
         if not parser.supports(path, language) or not parser.available():
             continue
         try:
-            return parser.parse(path, language, text)
+            result=parser.parse(path, language, text)
+            if last_error and not result.metadata.get("deep"):
+                result.metadata["degraded_reason"]=type(last_error).__name__
+            return result
         except (SyntaxError, ValueError, RuntimeError, ImportError, AttributeError) as exc:
             last_error = exc
             continue

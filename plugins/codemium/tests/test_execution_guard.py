@@ -107,6 +107,11 @@ def main() -> None:
         assert blocked_json["allowed"] is False
         assert any("contradiction" in x for x in blocked_json["blockers"])
         assert any("unstabilized" in x for x in blocked_json["blockers"])
+        # A persuasive-looking string cannot clear contradictory evidence.
+        bypass=output(run(sys.executable,GUARD,"--root",root,"gate","--action","edit",
+                          "--target","app.css","--ui","--basis","evidence",
+                          "--override-reason","The condition has allegedly changed",ok=False))
+        assert not bypass["allowed"] and not bypass["overridden"]
 
         stable = output(
             run(
@@ -259,6 +264,40 @@ def main() -> None:
         assert status["waste_actions"] == 1
         assert status["blocked_actions"] >= 3
         assert status["law"] == "Every action must buy information or produce the solution."
+
+        # Equivalent path spelling and a non-material note must not reopen a probe.
+        run(sys.executable,GUARD,"--root",root,"record","--action","inspect",
+            "--target","app.css","--outcome","no_gain")
+        run(sys.executable,GUARD,"--root",root,"observe","--subject","note",
+            "--claim","comment","--source","agent","--value","irrelevant","--non-material")
+        blocked_alias=run(sys.executable,GUARD,"--root",root,"gate","--action","read_file",
+                          "--target","./app.css",ok=False)
+        assert blocked_alias.returncode == 2
+        # Re-starting the same task must not wipe its evidence ledger.
+        restarted=output(run(sys.executable,GUARD,"--root",root,"start"))
+        assert restarted["status"]["blocked_actions"] >= 3
+        # A change to an existing untracked binary file is a repository delta.
+        pending=root/"new.bin"
+        pending.write_bytes(b"first")
+        run(sys.executable,GUARD,"--root",root,"record","--action","build",
+            "--target","local","--outcome","required_verification")
+        pending.write_bytes(b"second")
+        assert output(run(sys.executable,GUARD,"--root",root,"gate",
+                          "--action","build","--target","local"))["allowed"]
+        # Repeated proven guard failures produce bounded cross-task guidance.
+        run(sys.executable,GUARD,"--root",root,"start","--task-id","T2","--task-type","FIX")
+        run(sys.executable,GUARD,"--root",root,"observe","--subject","menu","--claim","open","--source","dom","--value","true")
+        run(sys.executable,GUARD,"--root",root,"observe","--subject","menu","--claim","open","--source","screenshot","--value","false")
+        assert run(sys.executable,GUARD,"--root",root,"gate","--action","edit","--target","app.css",ok=False).returncode==2
+        learned=output(run(sys.executable,GUARD,"--root",root,"start","--task-id","T3","--task-type","FIX"))
+        assert any("conflicting" in hint for hint in learned["status"]["adaptive_hints"])
+        compiled=output(run(sys.executable,ENGINE/"task_compiler.py","--root",root,"--request","Fix menu bug"))
+        assert any("conflicting" in hint for hint in compiled["execution_policy"]["adaptive_hints"])
+        run(sys.executable,GUARD,"--root",root,"observe","--subject","commit","--claim","revision","--source","source","--value","ABC")
+        result=output(run(sys.executable,GUARD,"--root",root,"observe","--subject","commit","--claim","revision","--source","runtime","--value","abc"))
+        assert result["contradictions"]
+        note=output(run(sys.executable,GUARD,"--root",root,"observe","--subject","commit","--claim","revision","--source","runtime","--value","ABC","--non-material"))
+        assert note["contradictions"], "non-material note must not hide a conflict"
 
     print("PASS: v0.10 Execution Intelligence fixture")
 
