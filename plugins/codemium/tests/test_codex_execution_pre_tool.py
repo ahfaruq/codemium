@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -23,7 +24,9 @@ def main():
         payload={"hook_event_name":"PreToolUse","tool_name":"apply_patch","cwd":str(root),
                  "session_id":"session","turn_id":"turn","tool_input":{"command":"patch"}}
         def invoke(**changes):
-            p=subprocess.run([sys.executable,str(PLUGIN/"hooks/execution_pre_tool.py")],
+            p=subprocess.run([sys.executable,"-c",
+                "import os,runpy; runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'hooks','execution_pre_tool.py'), run_name='__main__')"],
+                env={**os.environ,"PLUGIN_ROOT":str(PLUGIN)},cwd=root,
                 input=json.dumps({**payload,**changes}),capture_output=True,text=True,check=True)
             return json.loads(p.stdout)
         def denied(value):

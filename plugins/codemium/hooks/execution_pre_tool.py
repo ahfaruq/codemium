@@ -7,6 +7,7 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "engine"))
 from execution_guard import latest_observations, load_state, unresolved_contradictions
 import project_brain_gate as lifecycle
